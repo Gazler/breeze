@@ -21,11 +21,14 @@ defmodule Breeze.Server.Frame do
     |> Enum.take(screen_height)
   end
 
-  def build_payload(nil, lines, _prev_overlays, overlays, screen_width) do
-    full_redraw_payload(lines, overlays, screen_width)
+  def build_payload(prev_lines, lines, prev_overlays, overlays, screen_width, opts \\ [])
+
+  def build_payload(nil, lines, _prev_overlays, overlays, screen_width, opts) do
+    full_redraw_payload(lines, overlays, screen_width, opts)
   end
 
-  def build_payload(prev_lines, lines, prev_overlays, overlays, screen_width) do
+  def build_payload(prev_lines, lines, prev_overlays, overlays, screen_width, opts) do
+    row_offset = Keyword.get(opts, :row_offset, 0)
     changed_base_rows = changed_base_rows(prev_lines, lines)
     changed_overlay_rows = changed_overlay_rows(prev_overlays, overlays)
 
@@ -44,9 +47,10 @@ defmodule Breeze.Server.Frame do
           lines,
           MapSet.union(changed_base_rows, repaired_overlay_rows),
           repaired_overlay_rows,
-          screen_width
+          screen_width,
+          row_offset
         ),
-        overlay_patch_payload(overlays, changed_rows)
+        overlay_patch_payload(overlays, changed_rows, row_offset)
       ])
     end
   end
@@ -141,17 +145,20 @@ defmodule Breeze.Server.Frame do
     |> IO.iodata_to_binary()
   end
 
-  defp full_redraw_payload(lines, overlays, screen_width) do
+  defp full_redraw_payload(lines, overlays, screen_width, opts) do
+    row_offset = Keyword.get(opts, :row_offset, 0)
+
     output =
       lines
       |> Enum.with_index()
       |> Enum.map(fn {line, row} ->
-        write_row_payload(row, line, screen_width)
+        write_row_payload(row + row_offset, line, screen_width)
       end)
       |> IO.iodata_to_binary()
 
-    overlay_output = Breeze.TerminalOverlay.render_overlays(overlays)
-    IO.iodata_to_binary(["\e[2J\e[H", output, overlay_output])
+    overlay_output = Breeze.TerminalOverlay.render_overlays(overlays, row_offset)
+    clear = if Keyword.get(opts, :clear, true), do: "\e[2J\e[H", else: ""
+    IO.iodata_to_binary([clear, output, overlay_output])
   end
 
   defp patch_line(line, fragment, left, width, screen_width) do
@@ -263,7 +270,14 @@ defmodule Breeze.Server.Frame do
     end)
   end
 
-  defp row_patch_payload(previous_lines, lines, changed_rows, repaired_rows, screen_width) do
+  defp row_patch_payload(
+         previous_lines,
+         lines,
+         changed_rows,
+         repaired_rows,
+         screen_width,
+         row_offset
+       ) do
     previous_lines = List.to_tuple(previous_lines)
     lines = List.to_tuple(lines)
     line_count = tuple_size(lines)
@@ -274,16 +288,17 @@ defmodule Breeze.Server.Frame do
     |> Enum.map(fn row ->
       line = line_at(lines, row, line_count)
       previous = line_at(previous_lines, row, tuple_size(previous_lines))
+      screen_row = row + row_offset
 
       prefix =
         if not MapSet.member?(repaired_rows, row),
           do: changed_prefix(previous, line, screen_width)
 
       if is_binary(prefix) do
-        position = ["\e[", Integer.to_string(row + 1), ";1H"]
+        position = ["\e[", Integer.to_string(screen_row + 1), ";1H"]
         [position, row_line_payload(prefix, position)]
       else
-        write_row_payload(row, line, screen_width)
+        write_row_payload(screen_row, line, screen_width)
       end
     end)
     |> IO.iodata_to_binary()
@@ -424,10 +439,10 @@ defmodule Breeze.Server.Frame do
     do_wide_background_line(rest, [String.duplicate(" ", width) | acc])
   end
 
-  defp overlay_patch_payload(overlays, changed_rows) do
+  defp overlay_patch_payload(overlays, changed_rows, row_offset) do
     overlays
     |> Enum.filter(&overlay_intersects_rows?(&1, changed_rows))
-    |> Breeze.TerminalOverlay.render_overlays()
+    |> Breeze.TerminalOverlay.render_overlays(row_offset)
   end
 
   defp overlay_intersects_rows?(overlay, rows) do
