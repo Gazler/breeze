@@ -1,4 +1,16 @@
 
+## [0.6.0] - 2026-12-03
+
+### Features
+
+- *(Breeze.Server)* Support custom frame renderers ([863d774](https://github.com/gazler/breeze/commit/863d774bd912e0bc9574f24ca5cec1c3177f9484))
+- *(Breeze.Implicit)* Support compact compositor snapshots ([c2c519e](https://github.com/gazler/breeze/commit/c2c519e1d455f0404c87111c28b8fd390b8782d4))
+- *(Breeze.Server)* Add inline sessions with scrollback support ([9b21494](https://github.com/gazler/breeze/commit/9b21494252edd0b16ac3f779d279283692904fc3))
+
+### Bug Fixes
+
+- *(Breeze.Theme)* Consume late probe replies after drain timeout ([2cb7c36](https://github.com/gazler/breeze/commit/2cb7c36b0a2cfa350c0e4b79c16b9a2959772253))
+- *(Breeze.ChildServer)* Blur implicits after view messages ([c6f0129](https://github.com/gazler/breeze/commit/c6f0129e2cc94346fe41fb05c1d657e1f768e9d9))
 ## [0.5.5] - 2026-10-02
 
 ### Features
