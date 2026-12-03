@@ -26,6 +26,9 @@ defmodule Breeze.Server.FrameTest do
 
     assert Frame.build_payload([previous], [current], [], [], 278) ==
              "\e[1;1H\e[34mnew\e[0m"
+
+    assert Frame.build_payload([previous], [current], [], [], 278, row_offset: 4) ==
+             "\e[5;1H\e[34mnew\e[0m"
   end
 
   test "suffix reuse falls back when the unchanged suffix moves columns" do

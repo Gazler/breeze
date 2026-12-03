@@ -79,6 +79,14 @@ defmodule BreezeBench.AllExamplesCPU do
     },
     %{id: "grid", file: "grid.exs", view: Demo},
     %{
+      id: "host_picker",
+      file: "host_picker.exs",
+      view: HostPicker,
+      keys: ["ArrowDown", "ArrowUp"],
+      server_opts: [screen: :inline, inline_height: 6, theme: :system]
+    },
+    %{id: "inline", file: "inline.exs", view: InlineDemo, server_opts: [screen: :inline]},
+    %{
       id: "large_scroll",
       file: "large_scroll.exs",
       view: LargeScroll,
