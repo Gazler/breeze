@@ -180,7 +180,15 @@ defmodule Breeze.Clipboard.SessionTest do
   test "probe result survives a crashed view and is present on restart" do
     ExUnit.CaptureLog.capture_log(fn ->
       {router, runtime, reader} = start_session()
+      view = :sys.get_state(runtime).view_pid
+      monitor = Process.monitor(view)
       send(router, {reader, {:data, "!"}})
+
+      assert_receive {:DOWN, ^monitor, :process, ^view,
+                      {%RuntimeError{message: "clipboard test crash"}, _stacktrace}},
+                     5_000
+
+      # The runtime receives its own DOWN independently of the test process.
       wait_until(fn -> not is_nil(:sys.get_state(runtime).crash) end)
       send(router, {reader, {:data, "\e[?62;52c"}})
 

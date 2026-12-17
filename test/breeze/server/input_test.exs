@@ -26,9 +26,29 @@ defmodule Breeze.Server.InputTest do
     assert ["w", "w", "a"] = event_keys(state.events)
   end
 
-  defp flush(input, batch?) do
+  test "only consecutive captured moves can share a pending render" do
+    move = {:mouse, %{"button" => "left", "action" => "move"}}
+    release = {:mouse, %{"button" => "left", "action" => "release"}}
+
+    drag = flush([move, move, release], false, :drag)
+    assert drag.events == [move, move]
+    assert :queue.to_list(drag.input.queued_input) == [release]
+
+    for event <- [move, release, {:key, "Escape"}] do
+      state = flush([event, move], false, :input_flush)
+      assert state.events == [event]
+      assert :queue.to_list(state.input.queued_input) == [move]
+    end
+  end
+
+  defp flush(input, batch?, cause \\ nil) do
     state = %{
-      input: %{queued_input: :queue.from_list(input)},
+      input: %Breeze.Server.State.Input{
+        queued_input: :queue.from_list(input),
+        render_after_flush?: not is_nil(cause),
+        render_cause: cause
+      },
+      rendered: %{dragging?: true},
       batch?: batch?,
       events: []
     }

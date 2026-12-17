@@ -656,6 +656,55 @@ defmodule Breeze.Storybook.LayoutTest do
     assert plain_content =~ "q Quit"
   end
 
+  test "both dividers resize the live preview and preserve focus and pane sizes" do
+    session =
+      Breeze.Test.start!(Breeze.Storybook,
+        size: {100, 30},
+        start_opts: [directory: "storybook", file: "button.story.exs"]
+      )
+
+    on_exit(fn -> Breeze.Test.stop(session) end)
+    focus = "storybook-preview::storybook-button-primary"
+    initial = Breeze.Test.element!(session, "storybook-preview")
+    Breeze.Test.focus(session, focus)
+
+    for {id, dx, dy} <- [
+          {"storybook-nav-split-divider", 8, 0},
+          {"storybook-preview-split-divider", 0, 3}
+        ] do
+      divider = Breeze.Test.element!(session, id)
+      assert {:noreply, ^focus, true} = Breeze.Test.click(session, id)
+
+      mouse = %{
+        "button" => "left",
+        "action" => "release",
+        "x" => divider.left + dx,
+        "y" => divider.top + dy
+      }
+
+      assert {:noreply, ^focus, true} = Breeze.Test.input(session, %{"mouse" => mouse})
+    end
+
+    resized = Breeze.Test.element!(session, "storybook-preview")
+    assert resized.width == initial.width - 8
+    assert resized.height == initial.height + 3
+    assert resized.left == initial.left + 8
+    assert Breeze.Test.render_text!(session) =~ "Confirm"
+    Breeze.Test.input(session, "d")
+    assert Breeze.Test.element!(session, "storybook-preview").height > resized.height
+    Breeze.Test.input(session, "d")
+    assert Breeze.Test.element!(session, "storybook-preview") == resized
+
+    for key <- ["ArrowLeft", "ArrowUp"] do
+      assert {:noreply, ^focus, true} =
+               Breeze.Test.input(session, %{"altKey" => true, "key" => key})
+    end
+
+    adjusted = Breeze.Test.element!(session, "storybook-preview")
+    assert adjusted.width == resized.width + 2
+    assert adjusted.height == resized.height - 1
+  end
+
   test "d toggles story details while focus is inside the preview" do
     terminal = %Termite.Terminal{size: %{width: 80, height: 24}}
 
@@ -667,7 +716,10 @@ defmodule Breeze.Storybook.LayoutTest do
       )
 
     assert {:ok, initial_acc, _box} = Breeze.ChildServer.render(pid, terminal: terminal)
-    initial_preview_height = :sys.get_state(pid).assigns.preview_panel_height
+
+    initial_preview_height =
+      Breeze.ChildServer.layout_snapshot(pid).elements["storybook-preview"].height
+
     assert Map.has_key?(initial_acc.boxes, "storybook-details")
 
     assert {:noreply, "storybook-preview::storybook-button-primary", true} =
@@ -678,7 +730,9 @@ defmodule Breeze.Storybook.LayoutTest do
 
     assert {:ok, hidden_acc, _box} = Breeze.ChildServer.render(pid, terminal: terminal)
     refute Map.has_key?(hidden_acc.boxes, "storybook-details")
-    assert :sys.get_state(pid).assigns.preview_panel_height > initial_preview_height
+
+    assert Breeze.ChildServer.layout_snapshot(pid).elements["storybook-preview"].height >
+             initial_preview_height
 
     assert {:noreply, "storybook-preview::storybook-button-primary", true} =
              Breeze.ChildServer.dispatch_input(pid, "d")

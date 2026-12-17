@@ -349,12 +349,15 @@ defmodule Breeze.RenderState do
 
   defp apply_mouse_capture(term, id, opts) do
     case Keyword.fetch(opts, :capture_mouse) do
+      {:ok, :drag} when is_nil(term.mouse_capture) ->
+        %{term | mouse_capture: {:drag, id}}
+
       {:ok, true} ->
         if term.focused == id or get_in(term.focus_meta, [term.focused, :implicit_owner]) == id,
           do: %{term | mouse_capture: id},
           else: term
 
-      {:ok, false} when term.mouse_capture == id ->
+      {:ok, false} when term.mouse_capture in [id, {:drag, id}] ->
         %{term | mouse_capture: nil}
 
       _ ->

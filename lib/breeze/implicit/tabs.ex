@@ -29,12 +29,6 @@ defmodule Breeze.Implicit.Tabs do
     selected = Enum.at(values, selected_index)
     offset_x = Map.get(last_state, :offset_x, 0)
 
-    viewport_width =
-      case Map.get(last_state, :__element__) do
-        nil -> Map.get(last_state, :viewport_width)
-        el -> el.viewport_width
-      end
-
     {:ok,
      %{
        values: values,
@@ -42,7 +36,6 @@ defmodule Breeze.Implicit.Tabs do
        selected: selected,
        selected_index: selected_index,
        offset_x: offset_x,
-       viewport_width: viewport_width,
        target_prefix: root_attrs |> Map.get(:id, "") |> Kernel.<>("-tab-")
      }}
   end
@@ -51,27 +44,27 @@ defmodule Breeze.Implicit.Tabs do
     {:noreply, state}
   end
 
-  def handle_event(_, %{"key" => key}, state) when key in ["ArrowRight", "l"] do
+  def handle_event(_, %{"key" => key} = event, state) when key in ["ArrowRight", "l"] do
     count = length(state.values)
     next = rem(state.selected_index + 1, count)
     next_state = %{state | selected_index: next, selected: Enum.at(state.values, next)}
-    emit_change(%{next_state | offset_x: compute_offset_x(next_state)})
+    emit_change(%{next_state | offset_x: compute_offset_x(next_state, event)})
   end
 
   def handle_event(_, %{"key" => key}, %{values: []} = state) when key in ["ArrowLeft", "h"] do
     {:noreply, state}
   end
 
-  def handle_event(_, %{"key" => key}, state) when key in ["ArrowLeft", "h"] do
+  def handle_event(_, %{"key" => key} = event, state) when key in ["ArrowLeft", "h"] do
     count = length(state.values)
     prev = rem(state.selected_index - 1 + count, count)
     prev_state = %{state | selected_index: prev, selected: Enum.at(state.values, prev)}
-    emit_change(%{prev_state | offset_x: compute_offset_x(prev_state)})
+    emit_change(%{prev_state | offset_x: compute_offset_x(prev_state, event)})
   end
 
   def handle_event(
         _,
-        %{"mouse" => %{"button" => "left", "action" => "press"}, "target" => target},
+        %{"mouse" => %{"button" => "left", "action" => "press"}, "target" => target} = event,
         state
       )
       when is_binary(target) do
@@ -82,7 +75,7 @@ defmodule Breeze.Implicit.Tabs do
       value ->
         index = Enum.find_index(state.values, &(&1 == value)) || state.selected_index
         next_state = %{state | selected: value, selected_index: index}
-        emit_change(%{next_state | offset_x: compute_offset_x(next_state)})
+        emit_change(%{next_state | offset_x: compute_offset_x(next_state, event)})
     end
   end
 
@@ -117,12 +110,16 @@ defmodule Breeze.Implicit.Tabs do
     end
   end
 
-  defp compute_offset_x(%{
-         widths: widths,
-         selected_index: selected_index,
-         offset_x: current_offset,
-         viewport_width: viewport_width
-       }) do
+  defp compute_offset_x(
+         %{
+           widths: widths,
+           selected_index: selected_index,
+           offset_x: current_offset
+         },
+         event
+       ) do
+    viewport_width = event["element"] && event["element"].viewport_width
+
     if is_nil(viewport_width) or viewport_width <= 0 do
       current_offset
     else

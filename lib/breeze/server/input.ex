@@ -93,8 +93,21 @@ defmodule Breeze.Server.Input do
     handlers.handle_sync_or_deferred.(decoded, state)
   end
 
+  # The last frame can still show a drag after a release or a key interrupted it.
+  # Only share a pending render between consecutive moves of a captured drag.
+  def continue_drag?(
+        %{input: %{render_cause: :drag, pending_ref: nil}},
+        {:mouse, %{"button" => "left", "action" => "move"}}
+      ),
+      do: true
+
+  def continue_drag?(_, _), do: false
+
   defp continue_flushing_or_pause(state, handlers) do
-    case queue_peek(state.input.queued_input) do
+    case :queue.peek(state.input.queued_input) do
+      {:value, next} when state.input.render_after_flush? ->
+        if continue_drag?(state, next), do: flush_batch(state, handlers), else: {:noreply, state}
+
       {:value, next} ->
         if handlers.sync_message?.(next, state) do
           flush_batch(state, handlers)
@@ -176,13 +189,6 @@ defmodule Breeze.Server.Input do
   defp modifier_active?(event, key), do: Map.get(event, key) in [true, "true"]
 
   defp queue_out(queue), do: :queue.out(queue)
-
-  defp queue_peek(queue) do
-    case :queue.peek(queue) do
-      :empty -> :empty
-      value -> {:value, value}
-    end
-  end
 
   defp batched_printable_event(key), do: %{"key" => key, "__batched_printable__" => true}
 end

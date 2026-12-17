@@ -130,6 +130,8 @@ defmodule Breeze.Renderer do
     %{
       terminal: terminal,
       breakpoint: breakpoint(terminal),
+      focused: Keyword.get(opts, :focused),
+      pointer_target: Keyword.get(opts, :pointer_target),
       __render_theme__: Keyword.get(opts, :theme),
       implicit_state: Keyword.get(opts, :implicit_state, %{}),
       implicit_meta: Keyword.get(opts, :implicit_meta, %{})

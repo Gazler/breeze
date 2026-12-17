@@ -132,14 +132,17 @@ defmodule Breeze.Implicit.TabsTest do
         selected: "overview",
         selected_index: 0,
         offset_x: 0,
-        viewport_width: 38,
         target_prefix: "tabs-tab-"
       }
 
       final_state =
         Enum.reduce(1..20, state, fn _, acc ->
           assert {{:change, _payload}, next_state} =
-                   Tabs.handle_event(nil, %{"key" => "ArrowRight"}, acc)
+                   Tabs.handle_event(
+                     nil,
+                     %{"key" => "ArrowRight", "element" => %{viewport_width: 38}},
+                     acc
+                   )
 
           next_state
         end)

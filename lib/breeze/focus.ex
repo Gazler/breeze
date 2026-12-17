@@ -150,6 +150,7 @@ defmodule Breeze.Focus do
   defp normalize_meta(meta) do
     %{
       id: Map.get(meta, :id),
+      pointer: Map.get(meta, :pointer),
       implicit_owner: Map.get(meta, :implicit_owner),
       default_focus:
         truthy?(Map.get(meta, :"default-focus")) or truthy?(Map.get(meta, :default_focus)),

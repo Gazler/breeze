@@ -8,7 +8,7 @@ Breeze.Example.run(
     start_opts: [directory: "storybook"],
     theme: Breeze.Theme.builtin(:gruvbox),
     hide_cursor: true,
-    mouse: true,
+    mouse: [mode: :motion],
     reload: true,
     inspector: true
   ],

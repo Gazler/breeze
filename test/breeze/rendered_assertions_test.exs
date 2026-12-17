@@ -19,10 +19,12 @@ defmodule Breeze.RenderedAssertionsTest do
   end
 
   test "evaluates each operand once" do
-    assert_rendered(
-      (send(self(), :actual) && "OK\r\n") ==
-        (send(self(), :expected) && "OK\n")
-    )
+    operand = fn name, text ->
+      send(self(), name)
+      text
+    end
+
+    assert_rendered operand.(:actual, "OK\r\n") == operand.(:expected, "OK\n")
 
     assert_receive :actual
     assert_receive :expected

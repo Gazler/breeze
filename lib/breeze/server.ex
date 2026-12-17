@@ -1497,13 +1497,20 @@ defmodule Breeze.Server do
       |> safe_apply_input_reply(fn state ->
         Breeze.ChildServer.dispatch_input(state.view_pid, %{"mouse" => event},
           live_children: state.children,
+          mouse_mode: state.terminal_state.mouse_mode,
           invalidate: false
         )
       end)
 
     case result do
       {:noreply, %{input: %{render_after_flush?: true}} = state} ->
-        {:noreply, update_input(state, render_boundary?: true)}
+        cause =
+          case event do
+            %{"button" => "left", "action" => "move"} when state.rendered.dragging? -> :drag
+            _ -> state.input.render_cause
+          end
+
+        {:noreply, update_input(state, render_boundary?: true, render_cause: cause)}
 
       other ->
         other
@@ -1663,8 +1670,10 @@ defmodule Breeze.Server do
     state =
       state
       |> Debug.increment_stat(:render_base_count)
+      |> set_pointer(result.acc.pointer)
       |> update_frame(base_output: base_output)
       |> update_rendered(
+        dragging?: result.acc.dragging?,
         elements: viewports_from_acc(result.acc),
         boxes: result.acc.boxes,
         screen_dim?: screen_dim_in_acc?(result.acc)
@@ -1907,12 +1916,13 @@ defmodule Breeze.Server do
 
   defp maybe_render_before_input_boundary(state), do: state
 
-  defp input_render_boundary(%{input: %{render_boundary?: true}}, _decoded), do: :boundary
-
   defp input_render_boundary(state, decoded) do
-    if input_render_boundary?(decoded, state) or input_routing_changed?(state),
-      do: :boundary,
-      else: :continue
+    cond do
+      Input.continue_drag?(state, decoded) -> :continue
+      state.input.render_boundary? -> :boundary
+      input_render_boundary?(decoded, state) or input_routing_changed?(state) -> :boundary
+      true -> :continue
+    end
   end
 
   defp input_render_boundary?({:mouse, _event}, _state), do: true
@@ -2065,6 +2075,7 @@ defmodule Breeze.Server do
     %{
       id: id,
       full_id: full_id,
+      pointer_target: strip_live_prefix(opts[:pointer_target], id),
       attrs: attrs,
       preload_only?: fetch_live_attr(attrs, :preload_only, false),
       expected_view: expected_view,
@@ -2113,6 +2124,7 @@ defmodule Breeze.Server do
            Breeze.ChildServer.render_snapshot(child.pid,
              reload: Keyword.get(state.reload_opts || [], :sync),
              focused: strip_live_prefix(state.focused, ctx.full_id),
+             pointer_target: ctx.pointer_target,
              implicit_state: %{},
              terminal: ctx.terminal,
              theme: state.theme,
@@ -2904,7 +2916,7 @@ defmodule Breeze.Server do
   end
 
   defp stop_runtime(state) do
-    state = FrameDisplay.clear(state)
+    state = state |> set_pointer(nil) |> FrameDisplay.clear()
     shutdown_root_view(state.child_view_supervisor, state.view_pid)
 
     terminal =
@@ -2944,6 +2956,8 @@ defmodule Breeze.Server do
 
   @impl true
   def terminate(_reason, state) do
+    state = set_pointer(state, nil)
+
     if state.terminal_state.inline && is_nil(state.terminal_state.terminal_cleanup) do
       inline = state.terminal_state.inline
       bottom = inline.top + max(inline.height - 1, 0)
@@ -3055,7 +3069,7 @@ defmodule Breeze.Server do
   defp crash_info(kind, reason, stacktrace), do: Error.crash_info(kind, reason, stacktrace)
 
   defp enter_crash_state(state, crash) do
-    state = state |> cancel_input_render_timer() |> FrameDisplay.clear()
+    state = state |> set_pointer(nil) |> cancel_input_render_timer() |> FrameDisplay.clear()
     cancel_timer(state.frame.animation_timer)
     terminal = apply_mouse_mode(state.terminal_state.terminal, false)
     crash = Error.prepare_crash(state.render_errors, state.view, crash, terminal.size)
@@ -3370,6 +3384,21 @@ defmodule Breeze.Server do
       {:error, crash} ->
         enter_crash_state(state, crash)
     end
+  end
+
+  defp set_pointer(%{terminal_state: %{pointer: pointer}} = state, pointer), do: state
+
+  defp set_pointer(state, pointer) do
+    # OSC 22 uses a separate pointer shape for the alternate screen.
+    shape =
+      case pointer do
+        :ew_resize -> "ew-resize"
+        :ns_resize -> "ns-resize"
+        _ -> ""
+      end
+
+    terminal = Termite.Terminal.write(state.terminal_state.terminal, "\e]22;#{shape}\e\\")
+    %{state | terminal_state: %{state.terminal_state | terminal: terminal, pointer: pointer}}
   end
 
   defp apply_mouse_mode(terminal, false), do: Termite.Screen.disable_mouse(terminal)

@@ -37,7 +37,8 @@ defmodule Breeze.Implicit do
     * `:captures_control_keys` - capture control-modified key input.
     * `:captures_focus_keys` - capture Tab and Shift-Tab input.
     * `:requires_layout_rerender` - rerender after the implicit's dimensions
-      change so layout-dependent state can settle.
+      change so layout-dependent state can settle. Use `:width` or `:height`
+      when only one dimension affects the layout.
     * `:state_change_requires_rerender` - set to `false` when changing only the
       implicit state does not require another render. The default is `true`.
 
@@ -80,6 +81,11 @@ defmodule Breeze.Implicit do
 
       def handle_event(_, %{"mouse" => %{"button" => "left", "action" => "release"}}, state),
         do: {:noreply, state, capture_mouse: false}
+
+  For a left-button drag that should preserve keyboard focus, return
+  `capture_mouse: :drag` on press. Breeze routes movement and release to
+  the implicit with `"captured" => true`, then releases capture automatically.
+  Other input or removal of the implicit also ends the drag.
 
   Use `br-delegate-events="target-id"` on an element to forward events its implicit
   does not consume to another element, without moving focus. Change and submit
@@ -163,18 +169,18 @@ defmodule Breeze.Implicit do
           | {:batch_printable_keys, boolean()}
           | {:captures_control_keys, boolean()}
           | {:captures_focus_keys, boolean()}
-          | {:requires_layout_rerender, boolean()}
+          | {:requires_layout_rerender, boolean() | :width | :height}
           | {:state_change_requires_rerender, boolean()}
   @typedoc "A valid return value from `c:init/3`."
   @type init_result :: {:ok, state()} | {:ok, state(), [init_option()]}
 
   @typedoc "An option returned with an implicit event action."
-  @type event_option :: {:focus, String.t() | nil} | {:capture_mouse, boolean()}
+  @type event_option :: {:focus, String.t() | nil} | {:capture_mouse, boolean() | :drag}
 
   @typedoc "A valid return value from `c:handle_event/3`."
   @type event_reply ::
           {:noreply, state()}
-          | {:noreply, state(), [{:consumed, boolean()} | {:capture_mouse, boolean()}]}
+          | {:noreply, state(), [{:consumed, boolean()} | {:capture_mouse, boolean() | :drag}]}
           | {{:change, event_payload()}, state()}
           | {{:change, event_payload()}, state(), [event_option()]}
           | {{:submit, event_payload()}, state()}
