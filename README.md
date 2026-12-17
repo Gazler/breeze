@@ -24,7 +24,7 @@ Breeze is built on top of [Termite](https://github.com/Gazler/termite) and
   `scroll`)
 - Minimum-width breakpoints for responsive terminal layouts
 - Built-in blocks for common interface patterns (`list`, `dropdown`, `tabs`,
-  `markdown`, `scroll`, `panel`, `modal`)
+  `markdown`, `scroll`, `split`, `panel`, `modal`)
 
 ## Template runtime
 
@@ -143,6 +143,31 @@ Breeze.Example.run(
 Explore more applications in the
 [examples directory](https://github.com/Gazler/breeze/tree/master/examples).
 
+## Resizable panes
+
+Import `Breeze.Blocks` and give `<.split>` two panes. The first pane starts at
+`initial` percent of the space left after the divider. Each pane can set a
+minimum size in cells. Use `direction="vertical"` to stack the panes.
+
+```heex
+<.split id="workspace" initial={65}>
+  <:pane min={20}>Conversation</:pane>
+  <:pane min={10}>Side chat</:pane>
+</.split>
+```
+
+Use `mouse: [mode: :motion]` to highlight the divider on hover and drag.
+With `mouse: [mode: :drag]` it only responds to dragging. The divider stays
+out of the Tab order by default. A `focusable` split also highlights on
+keyboard focus. Bind `resize_split(term, "workspace", 2)` to grow the
+first pane by two cells or pass `-2` to shrink it. Try both in
+`mix run examples/split.exs`.
+
+Set `br-change="resized"` on the split to receive `%{first: 24, second: 55}`
+as the divider moves. The example uses `split_sizes/2` to display both widths
+and notify listeners once the sizes settle, including after a keyboard or
+terminal resize.
+
 ## Session lifecycle
 
 `Breeze.Server.start_link/1` returns the public PID for the complete terminal
@@ -229,6 +254,9 @@ from your project:
 ```bash
 mix breeze.storybook
 ```
+
+Drag either divider or use Alt+Left/Right to resize the sidebar and
+Alt+Up/Down to resize the preview. Press `d` to hide or restore Story Details.
 
 Use `--directory` to load another story directory or `--file` to open a single
 story. The task inherits the project's development reload, inspector, error,

@@ -10,6 +10,7 @@ defmodule Breeze.Server.State.Terminal do
     :alt_screen_active?,
     :hide_cursor?,
     :mouse_mode,
+    :pointer,
     :crash_scrollback?,
     :terminal_size_override,
     clipboard: %{capabilities: %{osc52: :unknown, supported: false}, opts: []}
@@ -85,6 +86,7 @@ defmodule Breeze.Server.State.Rendered do
   @moduledoc false
 
   defstruct tracking_table: nil,
+            dragging?: false,
             runtime_hooks: [],
             screen_dim?: false,
             boxes: %{},

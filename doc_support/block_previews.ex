@@ -134,6 +134,10 @@ defmodule Breeze.Docs.BlockPreviews do
             size: {24, 3}
           )}
        ]},
+      {"Split",
+       [
+         {"Horizontal", preview(__MODULE__.SplitPreview, size: {42, 6})}
+       ]},
       {"Table",
        [
          {"Initial", preview(__MODULE__.TablePreview, size: {44, 8})},
@@ -293,6 +297,7 @@ defmodule Breeze.Docs.BlockPreviews do
   defp component_ref("Markdown"), do: "Breeze.Blocks.markdown/1"
   defp component_ref("Scroll"), do: "Breeze.Blocks.scroll/1"
   defp component_ref("Spinner"), do: "Breeze.Blocks.spinner/1"
+  defp component_ref("Split"), do: "Breeze.Blocks.split/1"
   defp component_ref("Panel"), do: "Breeze.Blocks.panel/1"
   defp component_ref("Modal"), do: "Breeze.Blocks.modal/1"
   defp component_ref("Textarea"), do: "Breeze.Blocks.textarea/1"
@@ -313,6 +318,7 @@ defmodule Breeze.Docs.BlockPreviews do
   defp component_code("Markdown"), do: render_template_source(__MODULE__.MarkdownPreview)
   defp component_code("Scroll"), do: render_template_source(__MODULE__.ScrollPreview)
   defp component_code("Spinner"), do: render_template_source(__MODULE__.SpinnerDotsPreview)
+  defp component_code("Split"), do: render_template_source(__MODULE__.SplitPreview)
   defp component_code("Panel"), do: render_template_source(__MODULE__.PanelPreview)
   defp component_code("Modal"), do: render_template_source(__MODULE__.ModalPreview)
   defp component_code("Textarea"), do: render_template_source(__MODULE__.TextareaPreview)
@@ -852,6 +858,20 @@ defmodule Breeze.Docs.BlockPreviews do
       <.scroll id="preview-scroll" class="w-26 h-8 border">
         <box :for={row <- @rows}>{row}</box>
       </.scroll>
+      """
+    end
+  end
+
+  defmodule SplitPreview do
+    use Breeze.View
+    import Breeze.Blocks
+
+    def render(assigns) do
+      ~H"""
+      <.split id="workspace" initial={65} class="w-42 h-6 border">
+        <:pane min={12}>Conversation</:pane>
+        <:pane min={10}>Side chat</:pane>
+      </.split>
       """
     end
   end

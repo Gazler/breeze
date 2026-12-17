@@ -11,6 +11,7 @@ defmodule Breeze.Storybook do
 
       Breeze.Server.start_link(
         view: Breeze.Storybook,
+        mouse: [mode: :motion],
         start_opts: [directory: "storybook"]
       )
 
@@ -47,8 +48,7 @@ defmodule Breeze.Storybook do
        show_details: true,
        show_debug: false
      )
-     |> focus("storybook-nav")
-     |> sync_storybook_layout()}
+     |> focus("storybook-nav")}
   end
 
   @impl Breeze.View
@@ -56,127 +56,101 @@ defmodule Breeze.Storybook do
     current_story = current_story(assigns)
     current_variant = current_variant(current_story, assigns[:current_variant_id])
     variants = Map.get(current_story, :variants, [])
-    variant_tabs? = variants != []
+    description = variant_field(current_variant, current_story, :description)
+    notes = variant_field(current_variant, current_story, :notes)
 
     assigns =
       assign(assigns,
         current_story: current_story,
-        current_variant: current_variant,
-        nav_title: "Storybook",
-        preview_title: preview_title(current_story, current_variant),
-        details_title: "Story Details",
-        variants: variants,
-        variant_tabs?: variant_tabs?,
-        story_description: variant_field(current_variant, current_story, :description),
-        story_notes: variant_field(current_variant, current_story, :notes),
-        story_note_rows:
-          variant_field(current_variant, current_story, :notes) |> Enum.with_index(),
+        story_description: description,
+        story_note_rows: Enum.with_index(notes),
         story_source: variant_field(current_variant, current_story, :source),
         storybook_keybindings: storybook_keybinding_hints(),
-        preview_story_assigns: preview_story_assigns(assigns[:current_variant_id]),
-        preview_story_top: if(variant_tabs?, do: 3, else: 2)
+        preview: %{
+          current_story: current_story,
+          current_variant: current_variant,
+          preview_title: preview_title(current_story, current_variant),
+          variants: variants,
+          story_description: description,
+          preview_story_assigns: preview_story_assigns(assigns[:current_variant_id]),
+          header_height: if(variants == [], do: 2, else: 3)
+        }
       )
 
     ~H"""
-    <box class="width-screen height-screen bg">
-      <box
-        class={"inline width-full height-#{@storybook_content_height} padding-left-1 padding-right-1"}
+    <box class="grid grid-cols-1 width-screen height-screen bg">
+      <.split
+        id="storybook-nav-split"
+        initial={25}
+        class="padding-left-1 padding-right-1"
+        divider_class="bg-panel"
+        active_divider_class="bg-panel"
       >
-        <.panel id="storybook-nav-panel" class="width-24 height-full">
-          <:title>{@nav_title}</:title>
-          <box class="width-full height-full overflow-hidden">
-            <.list
-              id="storybook-nav"
-              variant="muted"
-              br-change="select_story"
-              list-selected={@current_story_id}
-              class="height-full border-0 focus:border-0"
-            >
-              <:item :for={story <- @stories} value={story.id}>{story.title}</:item>
-            </.list>
-          </box>
-        </.panel>
-        <box class="bg-panel width-full height-full">
-          <.panel
-            id="storybook-preview-panel"
-            class={"width-full height-#{@preview_panel_height}"}
-            focus_within={false}
-          >
-            <:title>{@preview_title}</:title>
-            <box class="width-full height-full bg-panel overflow-hidden">
-              <box
-                class={"absolute left-0 top-0 width-full height-#{@preview_panel_height - 2} bg-panel overflow-hidden"}
+        <:pane min={18}>
+          <.panel id="storybook-nav-panel" class="width-full height-full">
+            <:title>Storybook</:title>
+            <box class="width-full height-full overflow-hidden">
+              <.list
+                id="storybook-nav"
+                variant="muted"
+                br-change="select_story"
+                list-selected={@current_story_id}
+                class="height-full border-0 focus:border-0"
               >
-                <box :if={@variant_tabs?} class="width-full">
-                  <.tabs
-                    id="storybook-variant-tabs"
-                    selected={@current_variant.id}
-                    variant="underline"
-                    panel={false}
-                    br-change="select_variant"
-                    class="width-full height-2 bg-panel"
-                  >
-                    <:tab :for={variant <- @variants} value={variant.id} label={variant.label}>
-                      <box>
-                      </box>
-                    </:tab>
-                  </.tabs>
-                </box>
-                <box class="text-muted">{@story_description}</box>
-                <box
-                  class={"absolute left-0 top-#{@preview_story_top} width-#{@preview_story_width} height-#{@preview_story_height} overflow-hidden bg-panel"}
-                >
-                  <live
-                    id="storybook-preview"
-                    view={@current_story.module}
-                    start_opts={[directory: @current_story.directory, file: @current_story.file]}
-                    assigns={@preview_story_assigns}
-                    class={"width-#{@preview_story_width} height-#{@preview_story_height} bg-panel"}
-                  >
-                  </live>
-                </box>
-              </box>
+                <:item :for={story <- @stories} value={story.id}>{story.title}</:item>
+              </.list>
             </box>
           </.panel>
-          <.panel
+        </:pane>
+        <:pane min={30}>
+          <.split
             :if={@show_details}
-            id="storybook-details"
-            class="width-full height-full"
-            focus_within={false}
+            id="storybook-preview-split"
+            direction="vertical"
+            divider_class="bg-panel"
+            active_divider_class="bg-panel"
           >
-            <:title>{@details_title}</:title>
-            <box
-              id="storybook-details-scroll"
-              implicit={Breeze.Implicit.Scroll}
-              class="width-full height-full bg-panel overflow-scroll scrollbar-arrows"
-            >
-              <box class="bold width-full">Description</box>
-              <box id="storybook-detail-description" class="text-muted width-full">
-                {@story_description}
-              </box>
-              <box>
-              </box>
-              <box class="text-muted width-full">Group: {@current_story.group}</box>
-              <box class="text-muted width-full">Module: {inspect(@current_story.module)}</box>
-              <box :if={@story_source} class="text-muted width-full">Source:</box>
-              <box :if={@story_source} id="storybook-detail-source" class="text-muted width-full">
-                {@story_source}
-              </box>
-              <box>
-              </box>
-              <box class="bold width-full">Notes</box>
-              <box
-                :for={{note, index} <- @story_note_rows}
-                id={"storybook-detail-note-#{index}"}
-                class="text-muted width-full"
-              >
-                • {note}
-              </box>
-              <box :if={@story_notes == []} class="text-muted width-full">No notes yet.</box>
-            </box>
-          </.panel>
-        </box>
-      </box>
+            <:pane min={7}>
+              <.preview {@preview}/>
+            </:pane>
+            <:pane min={4}>
+              <.panel id="storybook-details" class="width-full height-full" focus_within={false}>
+                <:title>Story Details</:title>
+                <box
+                  id="storybook-details-scroll"
+                  implicit={Breeze.Implicit.Scroll}
+                  class="width-full height-full bg-panel overflow-scroll scrollbar-arrows"
+                >
+                  <box class="bold width-full">Description</box>
+                  <box id="storybook-detail-description" class="text-muted width-full">
+                    {@story_description}
+                  </box>
+                  <box>
+                  </box>
+                  <box class="text-muted width-full">Group: {@current_story.group}</box>
+                  <box class="text-muted width-full">Module: {inspect(@current_story.module)}</box>
+                  <box :if={@story_source} class="text-muted width-full">Source:</box>
+                  <box :if={@story_source} id="storybook-detail-source" class="text-muted width-full">
+                    {@story_source}
+                  </box>
+                  <box>
+                  </box>
+                  <box class="bold width-full">Notes</box>
+                  <box
+                    :for={{note, index} <- @story_note_rows}
+                    id={"storybook-detail-note-#{index}"}
+                    class="text-muted width-full"
+                  >
+                    • {note}
+                  </box>
+                  <box :if={@story_note_rows == []} class="text-muted width-full">No notes yet.</box>
+                </box>
+              </.panel>
+            </:pane>
+          </.split>
+          <.preview :if={!@show_details} {@preview}/>
+        </:pane>
+      </.split>
       <box class="height-1 bg-panel overflow-hidden">
         <.keybinding_bar keybindings={@storybook_keybindings}/>
       </box>
@@ -193,6 +167,44 @@ defmodule Breeze.Storybook do
     """
   end
 
+  defp preview(assigns) do
+    ~H"""
+    <.panel id="storybook-preview-panel" class="width-full height-full" focus_within={false}>
+      <:title>{@preview_title}</:title>
+      <box class="grid grid-cols-1 width-full height-full bg-panel overflow-hidden">
+        <box class={"width-full height-#{@header_height} overflow-hidden"}>
+          <box :if={@variants != []} class="width-full">
+            <.tabs
+              id="storybook-variant-tabs"
+              selected={@current_variant.id}
+              variant="underline"
+              panel={false}
+              br-change="select_variant"
+              class="width-full height-2 bg-panel"
+            >
+              <:tab :for={variant <- @variants} value={variant.id} label={variant.label}>
+                <box>
+                </box>
+              </:tab>
+            </.tabs>
+          </box>
+          <box class="text-muted">{@story_description}</box>
+        </box>
+        <box class="width-full height-full overflow-hidden bg-panel">
+          <live
+            id="storybook-preview"
+            view={@current_story.module}
+            start_opts={[directory: @current_story.directory, file: @current_story.file]}
+            assigns={@preview_story_assigns}
+            class="width-full height-full bg-panel"
+          >
+          </live>
+        </box>
+      </box>
+    </.panel>
+    """
+  end
+
   @impl Breeze.View
   def handle_event("select_story", %{value: story_id}, term) do
     story =
@@ -203,13 +215,11 @@ defmodule Breeze.Storybook do
       )
 
     {:noreply,
-     term
-     |> assign(current_story_id: story_id, current_variant_id: first_variant_id(story))
-     |> sync_storybook_layout()}
+     assign(term, current_story_id: story_id, current_variant_id: first_variant_id(story))}
   end
 
   def handle_event("select_variant", %{value: variant_id}, term) do
-    {:noreply, term |> assign(current_variant_id: variant_id) |> sync_storybook_layout()}
+    {:noreply, assign(term, current_variant_id: variant_id)}
   end
 
   def handle_event(_, %{"key" => "F2"}, term) do
@@ -217,7 +227,7 @@ defmodule Breeze.Storybook do
   end
 
   def handle_event(_, %{"key" => "F3"}, term) do
-    {:noreply, cycle_storybook_theme(term) |> sync_storybook_layout()}
+    {:noreply, cycle_storybook_theme(term)}
   end
 
   def handle_event(_, %{"key" => "d"}, term) do
@@ -225,47 +235,43 @@ defmodule Breeze.Storybook do
   end
 
   def handle_event(_, %{"ctrlKey" => true, "key" => "ArrowLeft"}, term) do
-    {:noreply,
-     term |> step_variant(-1) |> focus("storybook-variant-tabs") |> sync_storybook_layout()}
+    {:noreply, term |> step_variant(-1) |> focus("storybook-variant-tabs")}
   end
 
   def handle_event(_, %{"ctrlKey" => true, "key" => "h"}, term) do
-    {:noreply,
-     term |> step_variant(-1) |> focus("storybook-variant-tabs") |> sync_storybook_layout()}
+    {:noreply, term |> step_variant(-1) |> focus("storybook-variant-tabs")}
   end
 
   def handle_event(_, %{"ctrlKey" => true, "key" => "ArrowRight"}, term) do
-    {:noreply,
-     term |> step_variant(1) |> focus("storybook-variant-tabs") |> sync_storybook_layout()}
+    {:noreply, term |> step_variant(1) |> focus("storybook-variant-tabs")}
   end
 
   def handle_event(_, %{"ctrlKey" => true, "key" => "l"}, term) do
-    {:noreply,
-     term |> step_variant(1) |> focus("storybook-variant-tabs") |> sync_storybook_layout()}
+    {:noreply, term |> step_variant(1) |> focus("storybook-variant-tabs")}
   end
 
   def handle_event(_, %{"ctrlKey" => true, "key" => "ArrowUp"}, term) do
-    {:noreply, term |> step_story(-1) |> focus("storybook-nav") |> sync_storybook_layout()}
+    {:noreply, term |> step_story(-1) |> focus("storybook-nav")}
   end
 
   def handle_event(_, %{"ctrlKey" => true, "key" => "k"}, term) do
-    {:noreply, term |> step_story(-1) |> focus("storybook-nav") |> sync_storybook_layout()}
+    {:noreply, term |> step_story(-1) |> focus("storybook-nav")}
   end
 
   def handle_event(_, %{"ctrlKey" => true, "key" => "ArrowDown"}, term) do
-    {:noreply, term |> step_story(1) |> focus("storybook-nav") |> sync_storybook_layout()}
+    {:noreply, term |> step_story(1) |> focus("storybook-nav")}
   end
 
   def handle_event(_, %{"ctrlKey" => true, "key" => "j"}, term) do
-    {:noreply, term |> step_story(1) |> focus("storybook-nav") |> sync_storybook_layout()}
+    {:noreply, term |> step_story(1) |> focus("storybook-nav")}
   end
 
   def handle_event(_, %{"key" => "q"}, term), do: {:stop, term}
 
-  def handle_event(_change, _event, term), do: {:noreply, sync_storybook_layout(term)}
+  def handle_event(_change, _event, term), do: {:noreply, term}
 
   @impl Breeze.View
-  def handle_info(_message, term), do: {:noreply, sync_storybook_layout(term)}
+  def handle_info(_message, term), do: {:noreply, term}
 
   defp current_story(assigns) do
     Enum.find(assigns.stories, &(&1.id == assigns.current_story_id)) ||
@@ -332,12 +338,33 @@ defmodule Breeze.Storybook do
   end
 
   defp handle_storybook_global_key(
+         %{"altKey" => true, "key" => key},
+         %{view: __MODULE__} = term
+       ) do
+    case key do
+      "ArrowLeft" ->
+        {:noreply, resize_split(term, "storybook-nav-split", -2)}
+
+      "ArrowRight" ->
+        {:noreply, resize_split(term, "storybook-nav-split", 2)}
+
+      "ArrowUp" when term.assigns.show_details ->
+        {:noreply, resize_split(term, "storybook-preview-split", -1)}
+
+      "ArrowDown" when term.assigns.show_details ->
+        {:noreply, resize_split(term, "storybook-preview-split", 1)}
+
+      _ ->
+        :continue
+    end
+  end
+
+  defp handle_storybook_global_key(
          %{"ctrlKey" => true, "key" => key},
          %{view: __MODULE__} = term
        )
        when key in ["ArrowLeft", "h"] do
-    {:noreply,
-     term |> step_variant(-1) |> focus("storybook-variant-tabs") |> sync_storybook_layout()}
+    {:noreply, term |> step_variant(-1) |> focus("storybook-variant-tabs")}
   end
 
   defp handle_storybook_global_key(
@@ -345,8 +372,7 @@ defmodule Breeze.Storybook do
          %{view: __MODULE__} = term
        )
        when key in ["ArrowRight", "l"] do
-    {:noreply,
-     term |> step_variant(1) |> focus("storybook-variant-tabs") |> sync_storybook_layout()}
+    {:noreply, term |> step_variant(1) |> focus("storybook-variant-tabs")}
   end
 
   defp handle_storybook_global_key(
@@ -354,7 +380,7 @@ defmodule Breeze.Storybook do
          %{view: __MODULE__} = term
        )
        when key in ["ArrowUp", "k"] do
-    {:noreply, term |> step_story(-1) |> focus("storybook-nav") |> sync_storybook_layout()}
+    {:noreply, term |> step_story(-1) |> focus("storybook-nav")}
   end
 
   defp handle_storybook_global_key(
@@ -362,7 +388,7 @@ defmodule Breeze.Storybook do
          %{view: __MODULE__} = term
        )
        when key in ["ArrowDown", "j"] do
-    {:noreply, term |> step_story(1) |> focus("storybook-nav") |> sync_storybook_layout()}
+    {:noreply, term |> step_story(1) |> focus("storybook-nav")}
   end
 
   defp handle_storybook_global_key(%{"key" => "F2"}, %{view: __MODULE__} = term) do
@@ -370,7 +396,7 @@ defmodule Breeze.Storybook do
   end
 
   defp handle_storybook_global_key(%{"key" => "F3"}, %{view: __MODULE__} = term) do
-    {:noreply, cycle_storybook_theme(term) |> sync_storybook_layout()}
+    {:noreply, cycle_storybook_theme(term)}
   end
 
   defp handle_storybook_global_key(%{"key" => "d"}, %{view: __MODULE__} = term) do
@@ -392,7 +418,6 @@ defmodule Breeze.Storybook do
   defp toggle_story_details(term) do
     term
     |> assign(show_details: !Map.get(term.assigns, :show_details, true))
-    |> sync_storybook_layout()
   end
 
   defp storybook_keybinding_hints do
@@ -478,42 +503,6 @@ defmodule Breeze.Storybook do
       variant = Enum.at(variants, next_index)
       assign(term, current_variant_id: variant.id)
     end
-  end
-
-  defp sync_storybook_layout(term) do
-    {screen_width, screen_height} =
-      case term.terminal do
-        %Termite.Terminal{size: %{width: width, height: height}} -> {width, height}
-        _ -> {80, 24}
-      end
-
-    current_story =
-      term.assigns
-      |> Map.take([:stories, :current_story_id, :story_directory, :story_file])
-      |> current_story()
-
-    show_details = Map.get(term.assigns, :show_details, true)
-    storybook_content_height = max(screen_height - 1, 1)
-    preview_panel_width = max(screen_width - 27, 20)
-    variant_rows = if Map.get(current_story, :variants, []) == [], do: 0, else: 1
-
-    preview_panel_height =
-      if show_details do
-        max(div(storybook_content_height, 2), 10)
-      else
-        storybook_content_height
-      end
-
-    preview_story_width = max(preview_panel_width - 2, 1)
-    preview_story_height = max(preview_panel_height - 4 - variant_rows, 1)
-
-    assign(term,
-      show_details: show_details,
-      storybook_content_height: storybook_content_height,
-      preview_panel_height: preview_panel_height,
-      preview_story_width: preview_story_width,
-      preview_story_height: preview_story_height
-    )
   end
 
   defp storybook_registry_opts(nil), do: []

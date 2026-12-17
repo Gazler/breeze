@@ -272,8 +272,21 @@ defmodule Breeze.ChildServer do
   end
 
   def handle_call({:input, input, opts}, _from, term) do
-    touched_term = touch_interaction(term)
-    reply_from_input_result(process_input(input, touched_term, opts), touched_term, opts)
+    input_reply(input, term, opts)
+  end
+
+  # Only the view receiving terminal input can see a release outside a live
+  # child. Return the drag route to that view instead of keeping a second copy.
+  def handle_call({:live_mouse, event, capture, opts}, _from, term) do
+    term = if capture, do: %{term | mouse_capture: capture}, else: term
+
+    case input_reply(event, term, opts) do
+      {:reply, {:noreply, _, changed?}, %{mouse_capture: {:drag, target}} = next} ->
+        {:reply, {:drag, target, changed?}, %{next | mouse_capture: nil}}
+
+      other ->
+        other
+    end
   end
 
   def handle_call({:global_input, input, opts}, _from, term) do
@@ -720,6 +733,7 @@ defmodule Breeze.ChildServer do
 
     term = %{term | theme: theme}
     term = %{term | focused: Keyword.get(opts, :focused, term.focused)}
+    term = %{term | pointer_target: Keyword.get(opts, :pointer_target, term.pointer_target)}
     term = sync_theme_assigns(term)
 
     initial_implicit_state =
@@ -744,6 +758,7 @@ defmodule Breeze.ChildServer do
     final_opts =
       opts
       |> Keyword.put(:focused, term.focused)
+      |> Keyword.put(:pointer_target, term.pointer_target)
       |> Keyword.put(:implicit_state, initial_implicit_state)
       |> Keyword.put(:implicit_meta, term.implicit_meta)
       |> Keyword.put(:last_render_at, term.last_render_at)
@@ -799,37 +814,23 @@ defmodule Breeze.ChildServer do
            term.focused != initial_focus or
            layout_rerender_needed?(term, previous_elements) or
            (get_in(term.assigns, [:breeze, :keybindings]) || []) != initial_keybindings do
-        rerender_keybindings = get_in(term.assigns, [:breeze, :keybindings]) || []
+        # A change can propagate through one layout-dependent parent per pass.
+        # Bound retries even if a custom implicit keeps changing its geometry.
+        layout_count =
+          Enum.count(term.implicit_meta, fn {_, meta} -> meta[:requires_layout_rerender] end)
 
-        rerender_opts =
-          final_opts
-          |> Keyword.put(:focused, term.focused)
-          |> Keyword.put(:implicit_state, term.implicit_state)
-          |> Keyword.put(:implicit_meta, term.implicit_meta)
-          |> Keyword.put(:previous_elements, term.elements)
-
-        {term, acc, box} =
-          render_pass(term, rerender_opts, profile_scope, profile_label, explicit_focus?)
-
-        term = sync_theme_assigns(term)
-
-        if (get_in(term.assigns, [:breeze, :keybindings]) || []) != rerender_keybindings do
-          final_rerender_opts =
-            rerender_opts
-            |> Keyword.put(:focused, term.focused)
-            |> Keyword.put(:implicit_state, term.implicit_state)
-            |> Keyword.put(:implicit_meta, term.implicit_meta)
-            |> Keyword.put(:previous_elements, term.elements)
-
-          render_pass(term, final_rerender_opts, profile_scope, profile_label, explicit_focus?)
-        else
-          {term, acc, box}
-        end
+        settle_layout(
+          term,
+          final_opts,
+          profile_scope,
+          profile_label,
+          explicit_focus?,
+          max(2, layout_count)
+        )
       else
         {term, acc, box}
       end
 
-    term = sync_theme_assigns(term)
     term = retain_inactive_render_state(previous_term, term)
 
     decorations =
@@ -839,7 +840,30 @@ defmodule Breeze.ChildServer do
 
     term = %{term | last_render_at: System.monotonic_time(:millisecond)}
 
+    pointer = get_in(term.focus_meta, [term.pointer_target, :pointer])
+    acc = Map.merge(acc, %{pointer: pointer, dragging?: match?({:drag, _}, term.mouse_capture)})
     {term, acc, box, decorations}
+  end
+
+  defp settle_layout(term, opts, scope, label, explicit_focus?, remaining) do
+    opts =
+      opts
+      |> Keyword.put(:focused, term.focused)
+      |> Keyword.put(:implicit_state, term.implicit_state)
+      |> Keyword.put(:implicit_meta, term.implicit_meta)
+      |> Keyword.put(:previous_elements, term.elements)
+
+    keybindings = get_in(term.assigns, [:breeze, :keybindings]) || []
+    {term, acc, box} = render_pass(term, opts, scope, label, explicit_focus?)
+    term = sync_theme_assigns(term)
+
+    if remaining > 1 and
+         (layout_rerender_needed?(term, opts[:previous_elements]) or
+            (get_in(term.assigns, [:breeze, :keybindings]) || []) != keybindings) do
+      settle_layout(term, opts, scope, label, explicit_focus?, remaining - 1)
+    else
+      {term, acc, box}
+    end
   end
 
   defp maybe_bootstrap_initial_render_state(
@@ -939,22 +963,17 @@ defmodule Breeze.ChildServer do
     end)
   end
 
-  defp requires_layout_rerender?(term) do
-    Enum.any?(term.implicit_meta, fn
-      {_id, %{requires_layout_rerender: true}} -> true
-      _ -> false
-    end)
-  end
-
   defp layout_rerender_needed?(term, previous_elements) do
-    requires_layout_rerender?(term) and
-      Enum.any?(term.implicit_meta, fn
-        {id, %{requires_layout_rerender: true}} ->
-          Map.get(term.elements, id) != Map.get(previous_elements, id)
+    Enum.any?(term.implicit_meta, fn
+      {id, %{requires_layout_rerender: true}} ->
+        term.elements[id] != previous_elements[id]
 
-        _ ->
-          false
-      end)
+      {id, %{requires_layout_rerender: axis}} when axis in [:width, :height] ->
+        Map.get(term.elements[id] || %{}, axis) != Map.get(previous_elements[id] || %{}, axis)
+
+      _ ->
+        false
+    end)
   end
 
   defp retain_inactive_render_state(previous_term, next_term) do
@@ -1020,6 +1039,8 @@ defmodule Breeze.ChildServer do
     term = %{
       term
       | focus_meta: focus_meta,
+        pointer_target:
+          if(Map.has_key?(focus_meta, term.pointer_target), do: term.pointer_target),
         focus_memory: focus_memory,
         focused: focused,
         allow_unfocused?: term.allow_unfocused? and is_nil(focused)
@@ -1040,6 +1061,7 @@ defmodule Breeze.ChildServer do
       theme_source: term.theme_source,
       apply_theme_defaults: term.apply_theme_defaults?,
       focused: term.focused,
+      pointer_target: term.pointer_target,
       implicit_state: implicit_state,
       implicit_meta: term.implicit_meta
     )
@@ -1106,6 +1128,39 @@ defmodule Breeze.ChildServer do
   defp normalize_result({:stop, next_term}, _term), do: {:stop, next_term}
   defp normalize_result({:stop, next_term, opts}, _term), do: {:stop, next_term, opts}
 
+  defp input_reply(input, term, opts) do
+    term = touch_interaction(term)
+    reply_from_input_result(process_input(input, term, opts), term, opts)
+  end
+
+  defp process_input(
+         %{"mouse" => %{"button" => "left", "action" => action} = mouse} = event,
+         %{mouse_capture: {:drag, route}} = term,
+         opts
+       )
+       when action in ["move", "release"] do
+    term =
+      if action == "release" do
+        # Click and drag modes won't send a subsequent move when the pointer leaves.
+        target = if motion_tracking?(opts), do: mouse_target(term, mouse)
+        %{term | mouse_capture: nil, pointer_target: pointer_target(term, target)}
+      else
+        term
+      end
+
+    dispatch_drag(term, route, event, opts)
+  end
+
+  # A new press or key can replace a release that the terminal never sent.
+  defp process_input(input, %{mouse_capture: {:drag, _}} = term, opts) do
+    process_input(input, %{term | mouse_capture: nil, pointer_target: nil}, opts)
+  end
+
+  defp process_input(input, %{pointer_target: id} = term, opts)
+       when not is_nil(id) and (not is_map(input) or not is_map_key(input, "mouse")) do
+    process_input(input, %{term | pointer_target: nil}, opts)
+  end
+
   defp process_input(%{"key" => key} = event, term, opts) when key in ["\t", "Tab"] do
     event
     |> Breeze.InputCapture.normalize_focus_key()
@@ -1129,7 +1184,20 @@ defmodule Breeze.ChildServer do
   end
 
   defp process_input(%{"mouse" => mouse} = event, term, opts) do
-    case captured_mouse_target(term) || mouse_target(term, mouse) do
+    target = captured_mouse_target(term) || mouse_target(term, mouse)
+
+    pointer_target =
+      case mouse do
+        %{"button" => "left", "action" => "move"} -> term.pointer_target
+        %{"button" => "left", "action" => "press"} -> pointer_target(term, target)
+        %{"action" => "move"} -> pointer_target(term, target)
+        _ -> if motion_tracking?(opts), do: pointer_target(term, target)
+      end
+
+    changed? = pointer_target != term.pointer_target
+    term = %{term | pointer_target: pointer_target}
+
+    case target do
       nil ->
         handle_view_event(term.view, :input, event, term)
 
@@ -1138,6 +1206,12 @@ defmodule Breeze.ChildServer do
         live_children = Keyword.get(opts, :live_children, term.children)
 
         case dispatch_live_mouse_target(term, target, event, live_children, opts) do
+          {:drag, route, _} ->
+            {:noreply, %{term | mouse_capture: {:drag, route}}}
+
+          {:ok, {:noreply, focused, _}} when changed? ->
+            {:noreply, %{term | focused: focused, allow_unfocused?: is_nil(focused)}}
+
           {:ok, reply} ->
             reply
 
@@ -1152,6 +1226,34 @@ defmodule Breeze.ChildServer do
 
   defp process_input(key, term, opts) do
     dispatch_key_input(key, term, opts)
+  end
+
+  defp dispatch_drag(term, id, event, _opts) when is_binary(id) do
+    event = put_mouse_target_fields(term, id, event) |> Map.put("captured", true)
+    handle_event(:input, event, term, id)
+  end
+
+  defp dispatch_drag(term, {child_id, pid, target}, event, opts) do
+    children = Keyword.get(opts, :live_children, term.children)
+
+    if match?(%{pid: ^pid}, children[child_id]) and Process.alive?(pid) do
+      case live_mouse_input(term, child_id, pid, event, opts, {:drag, target}) do
+        {:drag, _, changed?} -> {:noreply, term.focused, changed?}
+        {:stop, _, _} -> {:stop, term}
+        _ -> {:noreply, %{term | mouse_capture: nil}}
+      end
+    else
+      {:noreply, %{term | mouse_capture: nil, pointer_target: nil}}
+    end
+  end
+
+  defp motion_tracking?(opts) do
+    mode = opts[:mouse_mode]
+    is_list(mode) and mode[:mode] == :motion
+  end
+
+  defp pointer_target(term, target) do
+    if get_in(term.focus_meta, [target, :pointer]), do: target
   end
 
   defp dispatch_mouse_target(event, mouse, target, term) do
@@ -1656,6 +1758,7 @@ defmodule Breeze.ChildServer do
           case Breeze.ChildServer.render_snapshot(pid,
                  reload: Keyword.get(child_opts, :reload),
                  focused: strip_live_prefix(term.focused, id),
+                 pointer_target: strip_live_prefix(term.pointer_target, id),
                  implicit_state: %{},
                  terminal: terminal,
                  theme: term.theme,
@@ -1759,19 +1862,25 @@ defmodule Breeze.ChildServer do
         :not_live
 
       {child_id, %{pid: pid}} when is_pid(pid) ->
-        reply =
-          pid
-          |> Breeze.ChildServer.dispatch_input(
-            translate_mouse_event_for_child(term, child_id, event),
-            Keyword.take(opts, [:invalidate])
-          )
-          |> namespace_mouse_child_reply(child_id, term.focused, live_mouse_focus_event?(event))
-
-        case reply do
-          {:noreply, _focused, true} -> {:ok, reply}
-          {:stop, _focused, _consumed} -> {:ok, reply}
+        case live_mouse_input(term, child_id, pid, event, opts, nil) do
+          {:drag, _, _} = drag -> drag
+          {:noreply, _focused, true} = reply -> {:ok, reply}
+          {:stop, _focused, _consumed} = reply -> {:ok, reply}
           _ -> :bubble
         end
+    end
+  end
+
+  defp live_mouse_input(term, child_id, pid, event, opts, capture) do
+    translated = translate_mouse_event_for_child(term, child_id, event)
+    opts = Keyword.take(opts, [:invalidate, :mouse_mode])
+
+    case GenServer.call(pid, {:live_mouse, translated, capture, opts}) do
+      {:drag, target, changed?} ->
+        {:drag, {child_id, pid, target}, changed?}
+
+      reply ->
+        namespace_mouse_child_reply(reply, child_id, term.focused, live_mouse_focus_event?(event))
     end
   end
 
@@ -2214,8 +2323,23 @@ defmodule Breeze.ChildServer do
     end
   end
 
+  defp clear_inactive_mouse_capture(%{mouse_capture: {:drag, {_, pid, _} = route}} = term) do
+    if Process.alive?(pid) and Map.has_key?(term.mouse_targets, drag_target_id(route)),
+      do: term,
+      else: %{term | mouse_capture: nil, pointer_target: nil}
+  end
+
+  defp clear_inactive_mouse_capture(%{mouse_capture: {:drag, id}} = term) do
+    if Map.has_key?(term.implicit_state, id) and Map.has_key?(term.mouse_targets, id),
+      do: term,
+      else: %{term | mouse_capture: nil}
+  end
+
   defp clear_inactive_mouse_capture(term),
     do: %{term | mouse_capture: captured_mouse_target(term)}
+
+  defp drag_target_id({child_id, _, target}), do: live_id(child_id, drag_target_id(target))
+  defp drag_target_id(id), do: id
 
   defp captured_mouse_target(%{mouse_capture: id} = term) when is_binary(id) do
     if id == focused_implicit_id(term, term.focused) and

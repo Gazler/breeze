@@ -66,7 +66,7 @@ defmodule Mix.Tasks.Breeze.Storybook do
       view: Breeze.Storybook,
       start_opts: start_opts,
       theme: resolve_theme(options.theme),
-      mouse: true,
+      mouse: [mode: :motion],
       hide_cursor: true,
       reload: options.reload,
       inspector: options.inspector,

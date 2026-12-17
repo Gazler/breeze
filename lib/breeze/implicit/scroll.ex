@@ -22,7 +22,8 @@ defmodule Breeze.Implicit.Scroll do
       pinned_bottom: Map.get(last_state, :pinned_bottom, autoscroll == "bottom")
     }
 
-    {:ok, state, requires_layout_rerender: true}
+    # An unscrolled viewport always starts at row zero, regardless of its new size.
+    {:ok, state, requires_layout_rerender: state.offset_y > 0 or state.pinned_bottom}
   end
 
   def handle_event(_, %{"key" => key, "element" => element}, state)

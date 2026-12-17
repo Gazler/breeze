@@ -1896,6 +1896,132 @@ defmodule Breeze.Blocks do
     """
   end
 
+  attr :id, :string, required: true
+  attr :direction, :string, default: "horizontal", values: ["horizontal", "vertical"]
+  attr :focusable, :boolean, default: false
+
+  attr :initial, :integer,
+    default: 50,
+    doc: "First pane's initial percentage of the usable space."
+
+  attr :class, :string, default: nil
+  attr :style, :any, default: nil
+  attr :divider_class, :string, default: nil
+  attr :active_divider_class, :string, default: nil
+  attr :rest, :global
+
+  slot :pane do
+    attr :min, :integer, doc: "Minimum size in columns or rows. Defaults to one cell."
+  end
+
+  @doc """
+  Splits a region into two resizable panes. Use `direction="vertical"` to stack them.
+
+      <.split id="workspace" initial={65}>
+        <:pane min={20}>Conversation</:pane>
+        <:pane min={10}>Side chat</:pane>
+      </.split>
+
+  Use `mouse: [mode: :motion]` for hover and drag feedback or `[mode: :drag]`
+  for drag feedback alone. The divider stays out of the Tab order by default.
+  A split with `focusable` also highlights while it has keyboard focus. Override
+  its resting and highlighted colors with `divider_class` and `active_divider_class`.
+  Use `resize_split/3` to bind keys in the view. Breeze remembers
+  the proportion as the available space changes. If the minimum sizes no longer
+  fit, the panes share the space equally.
+
+  Optional `br-change` events report the new sizes in cells as
+  `%{first: first, second: second}` when dragging moves the divider.
+  """
+  def split(assigns) do
+    unless match?([_, _], assigns[:pane]) do
+      raise ArgumentError, "split requires exactly two <:pane> slots"
+    end
+
+    [first, second] = assigns.pane
+
+    divider_id = "#{assigns.id}-divider"
+    breeze = get_in(assigns, [:__breeze_caller_assigns__, :breeze])
+
+    active? =
+      breeze[:pointer_target] == divider_id or breeze[:focused] in [assigns.id, divider_id]
+
+    {columns, divider, pointer, line} =
+      case assigns.direction do
+        "horizontal" -> {3, "w-1 content-repeat-y", :ew_resize, if(active?, do: "┃", else: "│")}
+        "vertical" -> {1, "h-1 content-repeat-x", :ns_resize, if(active?, do: "━", else: "─")}
+        _ -> raise ArgumentError, "split direction must be horizontal or vertical"
+      end
+
+    color =
+      if active?,
+        do: merge_class("text-primary", assigns.active_divider_class),
+        else: merge_class("text-muted mute-text-45", assigns.divider_class)
+
+    assigns =
+      assign(assigns,
+        first: first,
+        second: second,
+        line: line,
+        class: merge_class("w-full h-full overflow-hidden", class_override(assigns)),
+        columns: columns,
+        divider_id: divider_id,
+        pointer: pointer,
+        divider_class: "#{divider} #{color}"
+      )
+
+    ~H"""
+    <box class={@class} style={Breeze.Blocks.inline_style(assigns)}>
+      <box
+        id={@id}
+        implicit={Breeze.Implicit.Split}
+        focusable={@focusable}
+        split-direction={@direction}
+        split-initial={@initial}
+        split-min-first={@first[:min]}
+        split-min-second={@second[:min]}
+        class={"grid grid-cols-#{@columns} w-full h-full overflow-hidden"}
+        {@rest}
+      >
+        <box split-first class="overflow-hidden">{render_slot(@first)}</box>
+        <box id={@divider_id} pointer={@pointer} class={@divider_class}>{@line}</box>
+        <box class="overflow-hidden">{render_slot(@second)}</box>
+      </box>
+    </box>
+    """
+  end
+
+  @doc """
+  Moves a split divider by a signed number of columns or rows.
+  Positive values grow the first pane. This preserves focus and does not
+  emit `br-change`. Missing splits are ignored.
+
+      put_local_keybindings(term, [
+        {"[", "Shrink", fn _, term -> {:noreply, resize_split(term, "workspace", -2)} end},
+        {"]", "Grow", fn _, term -> {:noreply, resize_split(term, "workspace", 2)} end}
+      ])
+  """
+  @spec resize_split(Breeze.Term.t(), String.t(), integer()) :: Breeze.Term.t()
+  def resize_split(term, id, delta) when is_integer(delta) do
+    Breeze.View.update_implicit(term, id, fn
+      {Breeze.Implicit.Split, state} -> Breeze.Implicit.Split.resize_by(state, delta)
+      {_, state} -> state
+    end)
+  end
+
+  @doc """
+  Returns the pane sizes in cells, or `nil` before the split has a layout.
+  Pass `assigns.breeze` during rendering or `term` in an event handler.
+  """
+  @spec split_sizes(map(), String.t()) ::
+          %{first: non_neg_integer(), second: non_neg_integer()} | nil
+  def split_sizes(context, id) do
+    case Map.get(context, :implicit_state, %{})[id] do
+      {Breeze.Implicit.Split, state} -> Breeze.Implicit.Split.sizes(state)
+      _ -> nil
+    end
+  end
+
   attr :id, :string, default: nil
   attr :width, :integer, default: nil
   attr :height, :integer, default: nil

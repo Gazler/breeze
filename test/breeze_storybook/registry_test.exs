@@ -16,6 +16,7 @@ defmodule Breeze.Storybook.RegistryTest do
     panel: "panel",
     scroll: "scroll",
     spinner: "spinner",
+    split: "split",
     table: "table",
     tabs: "tabs",
     textarea: "textarea",

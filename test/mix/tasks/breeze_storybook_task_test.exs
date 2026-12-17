@@ -25,7 +25,7 @@ defmodule Mix.Tasks.BreezeStorybookTaskTest do
              view: Breeze.Storybook,
              start_opts: [directory: ^storybook],
              theme: %Breeze.Theme{name: "nord"},
-             mouse: true,
+             mouse: [mode: :motion],
              hide_cursor: true,
              reload: false,
              inspector: false,
